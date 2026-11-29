@@ -105,9 +105,9 @@ public class FieldDisplay extends Pane {
 
     private String currentRobotTextMessage = null;
     private final Object robotTextLock = new Object();
-    private static final Font ROBOT_TEXT_FONT = Font.font("Arial", 12);
-    private static final Color ROBOT_TEXT_COLOR = Color.LIGHTGRAY;
-    private static final Color ROBOT_TEXT_BACKGROUND_COLOR = Color.rgb(0, 0, 0, 0.5);
+    private static final Font ROBOT_TEXT_FONT = Font.font("Arial", FontWeight.BOLD, 12);
+    private static final Color ROBOT_TEXT_COLOR = Color.WHITE;
+    private static final Color ROBOT_TEXT_BACKGROUND_COLOR = Color.rgb(20, 25, 30, 0.85);
     private static final double ROBOT_TEXT_PADDING = 3.0;
     // This offset is in canvas pixels, its direction (e.g., "below") is relative to robot's canvas orientation
     private static final double ROBOT_TEXT_Y_CANVAS_OFFSET_PIXELS = 20;
@@ -167,9 +167,9 @@ public class FieldDisplay extends Pane {
         this.getChildren().add(this.canvas);
 
         this.coordinateLabel = new Label("");
-        this.coordinateLabel.setFont(Font.font("Arial", 12));
-        this.coordinateLabel.setTextFill(Color.LIGHTGRAY);
-        this.coordinateLabel.setStyle("-fx-background-color: rgba(0, 0, 0, 0.5); -fx-padding: 3px; -fx-border-radius: 3px; -fx-background-radius: 3px;");
+        this.coordinateLabel.setFont(Font.font("Arial", FontWeight.BOLD, 12));
+        this.coordinateLabel.setTextFill(Color.WHITE);
+        this.coordinateLabel.setStyle("-fx-background-color: rgba(20, 25, 30, 0.85); -fx-text-fill: #FFFFFF; -fx-padding: 4px 8px; -fx-border-radius: 4px; -fx-background-radius: 4px; -fx-border-color: rgba(255, 255, 255, 0.3); -fx-border-width: 1px;");
         this.coordinateLabel.setVisible(false);
         this.coordinateLabel.setMouseTransparent(true);
         this.getChildren().add(this.coordinateLabel);
