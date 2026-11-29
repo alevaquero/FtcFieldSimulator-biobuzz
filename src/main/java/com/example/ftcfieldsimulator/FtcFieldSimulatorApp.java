@@ -1973,9 +1973,12 @@ public class FtcFieldSimulatorApp extends Application {
                     selectedPath.points.add(firstPoint);
                 }
             } else {
-                // First path in the sequence starts at the robot's initial position
+                // First path in the project: auto-fill Robot Start Position X/Y with first point clicked, heading = 0
                 double startHeading = 0.0;
-                robot.setPosition(fieldX, fieldY, startHeading);
+                controlPanel.updateRobotStartFields(fieldX, fieldY, startHeading);
+                if (robot != null) {
+                    robot.setPosition(fieldX, fieldY, startHeading);
+                }
                 updateUIFromRobotState();
             }
         }
