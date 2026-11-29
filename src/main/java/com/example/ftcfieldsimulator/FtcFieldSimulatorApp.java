@@ -16,6 +16,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox; // NEW IMPORT
 import javafx.scene.paint.Color;
 import javafx.stage.FileChooser;
@@ -141,12 +142,15 @@ public class FtcFieldSimulatorApp extends Application {
         });
 
         instructionLabel = new Label("Create a new path or select a point to edit its parameters.");
-        instructionLabel.setPadding(new Insets(5));
+        instructionLabel.setPadding(new Insets(6, 12, 6, 12));
         instructionLabel.setMaxWidth(Double.MAX_VALUE);
         instructionLabel.setAlignment(Pos.CENTER);
+        instructionLabel.setStyle("-fx-font-weight: bold; -fx-font-size: 13px; -fx-text-fill: #263238;");
+
         HBox instructionPane = new HBox(instructionLabel);
         instructionPane.setAlignment(Pos.CENTER);
-        instructionPane.setStyle("-fx-background-color: #CFD8DC;");
+        instructionPane.setStyle("-fx-background-color: #CFD8DC; -fx-border-color: #B0BEC5; -fx-border-width: 1 0 0 0;");
+        instructionPane.setMinHeight(Region.USE_PREF_SIZE);
 
         this.robot = new Robot(ROBOT_START_FIELD_X, ROBOT_START_FIELD_Y, ROBOT_START_HEADING_DEGREES, ROBOT_IMAGE_PATH);
         fieldDisplay = new FieldDisplay(FIELD_DISPLAY_WIDTH_PIXELS, FIELD_DISPLAY_HEIGHT_PIXELS, FIELD_WIDTH_INCHES, FIELD_HEIGHT_INCHES, FIELD_IMAGE_PATH, robot, BACKGROUND_ALPHA, FIELD_IMAGE_ALPHA, instructionLabel);
@@ -163,14 +167,37 @@ public class FtcFieldSimulatorApp extends Application {
         VBox.setVgrow(keyValueTable, Priority.ALWAYS);
         rightPanel.getChildren().addAll(keyValueTable, fieldStatusDisplay);
 
+        // --- Wrap panels in ScrollPanes for responsive layout ---
+        ScrollPane controlPanelScrollPane = new ScrollPane(controlPanel);
+        controlPanelScrollPane.setFitToWidth(true);
+        controlPanelScrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        controlPanelScrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        controlPanelScrollPane.setStyle("-fx-background-color: transparent; -fx-background: #ECEFF1; -fx-padding: 0;");
+
+        ScrollPane rightPanelScrollPane = new ScrollPane(rightPanel);
+        rightPanelScrollPane.setFitToWidth(true);
+        rightPanelScrollPane.setFitToHeight(true);
+        rightPanelScrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        rightPanelScrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        rightPanelScrollPane.setStyle("-fx-background-color: transparent; -fx-background: #ECEFF1; -fx-padding: 0;");
+
+        StackPane fieldContainer = new StackPane(fieldDisplay);
+        fieldContainer.setStyle("-fx-background-color: #FFFFFF;");
+        ScrollPane fieldDisplayScrollPane = new ScrollPane(fieldContainer);
+        fieldDisplayScrollPane.setFitToWidth(true);
+        fieldDisplayScrollPane.setFitToHeight(true);
+        fieldDisplayScrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        fieldDisplayScrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        fieldDisplayScrollPane.setStyle("-fx-background-color: #FFFFFF; -fx-background: #FFFFFF; -fx-padding: 0;");
+
         // --- Assemble the main layout ---
         BorderPane mainLayout = new BorderPane();
-        mainLayout.setLeft(controlPanel);
-        mainLayout.setCenter(fieldDisplay);
-        mainLayout.setRight(rightPanel);
+        mainLayout.setLeft(controlPanelScrollPane);
+        mainLayout.setCenter(fieldDisplayScrollPane);
+        mainLayout.setRight(rightPanelScrollPane);
         mainLayout.setBottom(instructionPane);
 
-        double instructionPaneHeight = 60;
+        double instructionPaneHeight = 40;
         Scene scene = new Scene(mainLayout, totalAppWidth, totalAppHeight + instructionPaneHeight);
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this::handleSceneKeyPress);
 
@@ -185,6 +212,8 @@ public class FtcFieldSimulatorApp extends Application {
         startUdpPositionListener();
         startUdpPlotListener();
         primaryStage.setScene(scene);
+        primaryStage.setMinWidth(700);
+        primaryStage.setMinHeight(450);
         primaryStage.setResizable(true);
         primaryStage.show();
         primaryStage.setOnCloseRequest(event -> stopApp());
