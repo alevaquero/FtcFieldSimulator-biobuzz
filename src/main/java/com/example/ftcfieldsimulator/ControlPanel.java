@@ -40,6 +40,9 @@ public class ControlPanel extends VBox {
     private Button newPathButton, deletePathButton, importCodeButton, exportCodeButton, clearTrailButton, clearNamedLinesButton;
     private Button prevPathButton, nextPathButton; // Path navigation buttons
     private Button editMissionButton; // New button for mission script popup
+    private RadioButton blueAllianceBtn;
+    private RadioButton redAllianceBtn;
+    private ToggleGroup allianceToggleGroup;
     private ComboBox<PathData> pathSelectionComboBox; // Multi-path support
     private TextArea missionScriptArea; // Mission Script Support (stored here, edited in popup)
     private ComboBox<String> ipAddressComboBox;
@@ -98,6 +101,19 @@ public class ControlPanel extends VBox {
         HBox robotTitleBox = new HBox(10, robotTitle, connectivityLed);
         robotTitleBox.setAlignment(Pos.CENTER_LEFT);
 
+        // --- Alliance Selection ---
+        blueAllianceBtn = new RadioButton("Blue");
+        redAllianceBtn = new RadioButton("Red");
+        allianceToggleGroup = new ToggleGroup();
+        blueAllianceBtn.setToggleGroup(allianceToggleGroup);
+        redAllianceBtn.setToggleGroup(allianceToggleGroup);
+        blueAllianceBtn.setSelected(true); // Default Blue Alliance
+
+        Label allianceLabel = new Label("Alliance:");
+        allianceLabel.setFont(Font.font("Arial", FontWeight.BOLD, 12));
+        HBox allianceBox = new HBox(10, allianceLabel, blueAllianceBtn, redAllianceBtn);
+        allianceBox.setAlignment(Pos.CENTER_LEFT);
+
         pathSelectionComboBox = new ComboBox<>();
         pathSelectionComboBox.setPromptText("Select Path");
         pathSelectionComboBox.setMaxWidth(Double.MAX_VALUE);
@@ -136,7 +152,7 @@ public class ControlPanel extends VBox {
         HBox.setHgrow(importCodeButton, Priority.ALWAYS);
         HBox.setHgrow(exportCodeButton, Priority.ALWAYS);
 
-        VBox pathControlsBox = new VBox(SECTION_SPACING, robotTitleBox, pathNavBox, newDeleteBox, importExportBox, sendPathBox);
+        VBox pathControlsBox = new VBox(SECTION_SPACING, robotTitleBox, allianceBox, pathNavBox, newDeleteBox, importExportBox, sendPathBox);
 
         // --- Mission Script Section ---
         editMissionButton = createMaxWidthButton("Edit Mission Script");
@@ -429,6 +445,24 @@ public class ControlPanel extends VBox {
         // Also disable the clear button if there's nothing to clear
         if (clearButton != null) {
             clearButton.setDisable(isDisabled);
+        }
+    }
+
+    public boolean isRedAllianceSelected() {
+        return redAllianceBtn != null && redAllianceBtn.isSelected();
+    }
+
+    public void setRedAllianceSelected(boolean isRed) {
+        if (isRed) {
+            if (redAllianceBtn != null) redAllianceBtn.setSelected(true);
+        } else {
+            if (blueAllianceBtn != null) blueAllianceBtn.setSelected(true);
+        }
+    }
+
+    public void setOnAllianceChangedListener(ChangeListener<Toggle> listener) {
+        if (allianceToggleGroup != null) {
+            allianceToggleGroup.selectedToggleProperty().addListener(listener);
         }
     }
 

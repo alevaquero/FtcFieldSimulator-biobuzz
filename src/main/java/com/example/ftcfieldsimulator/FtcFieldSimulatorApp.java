@@ -476,24 +476,15 @@ public class FtcFieldSimulatorApp extends Application {
         }
     }
 
-    private String wrapY(String expr, double allianceMultiplier) {
-        expr = expr.trim();
-        if (expr.startsWith("y(")) return expr;
-        try {
-            double val = Double.parseDouble(expr);
-            if (Math.abs(allianceMultiplier - 1.0) < 1e-9) {
-                return String.format(Locale.US, "%.2f", val);
-            }
-            return String.format(Locale.US, "y(%.2f)", val * allianceMultiplier);
-        } catch (Exception e) {
-            return expr;
-        }
-    }
-
-
-
     private double evalScriptExpr(String expr, boolean isRed) {
         expr = expr.trim();
+        if (expr.startsWith("x(")) {
+            double allianceMultiplier = isRed ? -1.0 : 1.0;
+            Matcher m = Pattern.compile("x\\(\\s*([\\d\\.\\-]+)\\s*\\)").matcher(expr);
+            if (m.find()) {
+                return Double.parseDouble(m.group(1)) * allianceMultiplier;
+            }
+        }
         if (expr.startsWith("y(")) {
             double allianceMultiplier = isRed ? -1.0 : 1.0;
             Matcher m = Pattern.compile("y\\(\\s*([\\d\\.\\-]+)\\s*\\)").matcher(expr);
@@ -762,6 +753,17 @@ public class FtcFieldSimulatorApp extends Application {
     }
 
     private void setupControlPanelActions(Stage ownerStage) {
+        controlPanel.setOnAllianceChangedListener((obs, oldToggle, newToggle) -> {
+            boolean targetRed = controlPanel.isRedAllianceSelected();
+            if (targetRed != isRedAlliance) {
+                boolean oldRed = isRedAlliance;
+                this.isRedAlliance = targetRed;
+                // Automatically transform numeric values to maintain field positions
+                transformScriptAlliance(oldRed, targetRed);
+                // Refresh display and state
+                updateStateFromMissionScript(controlPanel.getMissionScript());
+            }
+        });
         controlPanel.setOnNewPathAction(event -> startNewPathCreation());
         controlPanel.setOnDeletePathAction(event -> deleteCurrentPath());
         controlPanel.setOnPrevPathAction(event -> navigatePaths(-1));
@@ -805,31 +807,6 @@ public class FtcFieldSimulatorApp extends Application {
             popupScriptArea.setFont(Font.font("Consolas", 14));
             popupScriptArea.setPrefSize(800, 600);
             popupScriptArea.setWrapText(false); // Line numbers only work well without wrapping
-
-            RadioButton blueBtn = new RadioButton("Blue Alliance");
-            RadioButton redBtn = new RadioButton("Red Alliance");
-            ToggleGroup group = new ToggleGroup();
-            blueBtn.setToggleGroup(group);
-            redBtn.setToggleGroup(group);
-            
-            if (isRedAlliance) redBtn.setSelected(true);
-            else blueBtn.setSelected(true);
-
-            group.selectedToggleProperty().addListener((obs, oldToggle, newToggle) -> {
-                boolean targetRed = (newToggle == redBtn);
-                if (targetRed != isRedAlliance) {
-                    boolean oldRed = isRedAlliance;
-                    this.isRedAlliance = targetRed;
-                    // Automatically transform numeric values to maintain field positions
-                    transformScriptAlliance(oldRed, targetRed);
-                    // Refresh display and state
-                    updateStateFromMissionScript(popupScriptArea.getText());
-                }
-            });
-
-            HBox allianceBox = new HBox(15, new Label("Context:"), blueBtn, redBtn);
-            allianceBox.setAlignment(Pos.CENTER_LEFT);
-            allianceBox.setPadding(new Insets(0, 0, 5, 0));
 
             // Line numbers gutter
             TextArea lineNumbersArea = new TextArea("1");
@@ -908,7 +885,7 @@ public class FtcFieldSimulatorApp extends Application {
             );
             hintArea.setStyle("-fx-control-inner-background: #F5F5F5; -fx-text-fill: #555;");
 
-            VBox root = new VBox(10, new Label("Edit Mission Script:"), allianceBox, editorBox, new Label("Available Step Formats:"), hintArea);
+            VBox root = new VBox(10, new Label("Edit Mission Script:"), editorBox, new Label("Available Step Formats:"), hintArea);
             VBox.setVgrow(editorBox, Priority.ALWAYS);
             root.setPadding(new Insets(10));
 
@@ -916,13 +893,6 @@ public class FtcFieldSimulatorApp extends Application {
             missionEditorStage.setScene(scene);
         } else {
             popupScriptArea.setText(controlPanel.getMissionScript());
-            // Update selection if state changed elsewhere (like Import)
-            VBox root = (VBox) missionEditorStage.getScene().getRoot();
-            HBox allianceRow = (HBox) root.getChildren().get(1);
-            RadioButton blueBtn = (RadioButton) allianceRow.getChildren().get(1);
-            RadioButton redBtn = (RadioButton) allianceRow.getChildren().get(2);
-            if (isRedAlliance) redBtn.setSelected(true);
-            else blueBtn.setSelected(true);
         }
 
         missionEditorStage.show();
@@ -930,7 +900,7 @@ public class FtcFieldSimulatorApp extends Application {
     }
 
     private void transformScriptAlliance(boolean fromRed, boolean toRed) {
-        String currentText = popupScriptArea.getText();
+        String currentText = controlPanel.getMissionScript();
         if (currentText == null || currentText.isEmpty()) return;
 
         StringBuilder sb = new StringBuilder();
@@ -939,8 +909,11 @@ public class FtcFieldSimulatorApp extends Application {
             String transformed = transformLineAlliance(line, fromRed, toRed);
             sb.append(transformed).append("\n");
         }
-        popupScriptArea.setText(sb.toString().trim());
-        controlPanel.setMissionScript(popupScriptArea.getText());
+        String newScript = sb.toString().trim();
+        controlPanel.setMissionScript(newScript);
+        if (popupScriptArea != null) {
+            popupScriptArea.setText(newScript);
+        }
     }
 
     private String transformLineAlliance(String line, boolean fromRed, boolean toRed) {
@@ -954,7 +927,9 @@ public class FtcFieldSimulatorApp extends Application {
             String[] p = content.split(",\\s*");
             if (p.length >= 7) {
                 try {
+                    double x = Double.parseDouble(p[0]);
                     double y = Double.parseDouble(p[1]);
+                    p[0] = String.format(Locale.US, "%.2f", -x);
                     p[1] = String.format(Locale.US, "%.2f", -y);
                     return "P: " + String.join(", ", p);
                 } catch (Exception ignored) {}
@@ -980,8 +955,10 @@ public class FtcFieldSimulatorApp extends Application {
                 String[] args = splitArgsIgnoreParens(m.group(1));
                 if (args.length >= 3) {
                     try {
+                        double x = Double.parseDouble(args[0]);
                         double y = Double.parseDouble(args[1]);
                         double h = Double.parseDouble(args[2]);
+                        args[0] = String.format(Locale.US, "%.2f", -x);
                         args[1] = String.format(Locale.US, "%.2f", -y);
                         // Initial Pose heading -> h() logic: 360 - degrees
                         args[2] = String.format(Locale.US, "%.2f", normalizeDegrees(360.0 - h));
@@ -1053,6 +1030,7 @@ public class FtcFieldSimulatorApp extends Application {
         Optional<ImportResult> result = dialog.showAndWait();
         result.ifPresent(res -> {
             this.isRedAlliance = res.isRed;
+            controlPanel.setRedAllianceSelected(res.isRed);
             String missionScript = parseJavaToMission(res.code, res.isRed);
             this.selectedPath = null; // Ensure the first path of the new mission is selected
             controlPanel.setMissionScript(missionScript);
@@ -1086,7 +1064,7 @@ public class FtcFieldSimulatorApp extends Application {
                 // If 4 args, first is world. If 3, first is X.
                 int offset = (argParts.length == 4) ? 1 : 0;
                 try {
-                    double x = Double.parseDouble(argParts[offset]);
+                    double x = evalScriptExpr(argParts[offset], isRed);
                     double y = evalScriptExpr(argParts[offset + 1], isRed);
                     double hField = parseHeadingExpression(argParts[offset + 2], isRed);
                     initialPoseLine = AutonomousStep.init(x, y, hField).rawLine;
@@ -1097,7 +1075,7 @@ public class FtcFieldSimulatorApp extends Application {
         // 2. Multi-pass parsing for paths and commands
         boolean sequenceHasInitialPose = false;
         Map<String, List<CurvePoint>> pathsFound = new HashMap<>();
-        Pattern pointPattern = Pattern.compile("(\\w+)\\.add\\(new\\s+CurvePoint\\(\\s*([\\d\\.\\-]+),\\s*(?:y\\(\\s*([\\d\\.\\-]+)\\s*\\)|([\\d\\.\\-]+)),\\s*([\\d\\.\\-]+),\\s*([\\d\\.\\-]+),\\s*([\\d\\.\\-]+),\\s*Math\\.toRadians\\(\\s*(.*?)\\s*\\),\\s*([\\d\\.\\-]+)\\)\\)");
+        Pattern pointPattern = Pattern.compile("(\\w+)\\.add\\(new\\s+CurvePoint\\(\\s*(?:x\\(\\s*([\\d\\.\\-]+)\\s*\\)|([\\d\\.\\-]+)),\\s*(?:y\\(\\s*([\\d\\.\\-]+)\\s*\\)|([\\d\\.\\-]+)),\\s*([\\d\\.\\-]+),\\s*([\\d\\.\\-]+),\\s*([\\d\\.\\-]+),\\s*Math\\.toRadians\\(\\s*(.*?)\\s*\\),\\s*([\\d\\.\\-]+)\\)\\)");
         
         String[] lines = code.split("\\r?\\n");
         for (String line : lines) {
@@ -1107,24 +1085,32 @@ public class FtcFieldSimulatorApp extends Application {
             Matcher pm = pointPattern.matcher(line);
             if (pm.find()) {
                 String pathVar = pm.group(1);
-                double px = Double.parseDouble(pm.group(2));
                 
-                String yGroup3 = pm.group(3);
-                String yGroup4 = pm.group(4);
-                double py;
-                if (yGroup3 != null) {
-                    py = Double.parseDouble(yGroup3) * allianceMultiplier;
+                String xGroup2 = pm.group(2);
+                String xGroup3 = pm.group(3);
+                double px;
+                if (xGroup2 != null) {
+                    px = Double.parseDouble(xGroup2) * allianceMultiplier;
                 } else {
-                    py = Double.parseDouble(yGroup4);
+                    px = Double.parseDouble(xGroup3);
                 }
                 
-                double ms = Double.parseDouble(pm.group(5));
-                double ts = Double.parseDouble(pm.group(6));
-                double fd = Double.parseDouble(pm.group(7));
-                String slowTurnDegStr = pm.group(8).trim();
+                String yGroup4 = pm.group(4);
+                String yGroup5 = pm.group(5);
+                double py;
+                if (yGroup4 != null) {
+                    py = Double.parseDouble(yGroup4) * allianceMultiplier;
+                } else {
+                    py = Double.parseDouble(yGroup5);
+                }
+                
+                double ms = Double.parseDouble(pm.group(6));
+                double ts = Double.parseDouble(pm.group(7));
+                double fd = Double.parseDouble(pm.group(8));
+                String slowTurnDegStr = pm.group(9).trim();
                 double slowTurnDeg = Double.parseDouble(slowTurnDegStr);
                 
-                double sAmt = Double.parseDouble(pm.group(9));
+                double sAmt = Double.parseDouble(pm.group(10));
                 
                 pathsFound.computeIfAbsent(pathVar, k -> new ArrayList<>()).add(new CurvePoint(px, py, ms, ts, fd, Math.toRadians(slowTurnDeg), sAmt));
                 continue;
@@ -1180,7 +1166,7 @@ public class FtcFieldSimulatorApp extends Application {
                         if (argParts.length >= 3) {
                             int offset = (argParts.length == 4) ? 1 : 0;
                             try {
-                                double x = Double.parseDouble(argParts[offset]);
+                                double x = evalScriptExpr(argParts[offset], isRed);
                                 double y = evalScriptExpr(argParts[offset + 1], isRed);
                                 double hField = parseHeadingExpression(argParts[offset + 2], isRed);
                                 script.append(AutonomousStep.init(x, y, hField).rawLine).append("\n");
@@ -1239,6 +1225,11 @@ public class FtcFieldSimulatorApp extends Application {
         return parts.toArray(new String[0]);
     }
 
+    private String formatXForJava(double fieldX, double allianceMultiplier) {
+        double blueX = fieldX * allianceMultiplier;
+        return String.format(Locale.US, "x(%.2f)", blueX);
+    }
+
     private String formatYForJava(double fieldY, double allianceMultiplier) {
         double blueY = fieldY * allianceMultiplier;
         return String.format(Locale.US, "y(%.2f)", blueY);
@@ -1257,11 +1248,25 @@ public class FtcFieldSimulatorApp extends Application {
     private String resolveMirrorFunctionsToFieldValues(String args, boolean isRed) {
         double allianceMultiplier = isRed ? -1.0 : 1.0;
         
+        // Resolve x(...)
+        Pattern xPattern = Pattern.compile("x\\s*\\(\\s*([\\d\\.\\-]+)\\s*\\)");
+        Matcher xm = xPattern.matcher(args);
+        StringBuilder sb = new StringBuilder();
+        int lastEnd = 0;
+        while (xm.find()) {
+            sb.append(args, lastEnd, xm.start());
+            double val = Double.parseDouble(xm.group(1));
+            sb.append(String.format(Locale.US, "%.2f", val * allianceMultiplier));
+            lastEnd = xm.end();
+        }
+        sb.append(args.substring(lastEnd));
+        args = sb.toString();
+
         // Resolve y(...)
         Pattern yPattern = Pattern.compile("y\\s*\\(\\s*([\\d\\.\\-]+)\\s*\\)");
         Matcher ym = yPattern.matcher(args);
-        StringBuilder sb = new StringBuilder();
-        int lastEnd = 0;
+        sb = new StringBuilder();
+        lastEnd = 0;
         while (ym.find()) {
             sb.append(args, lastEnd, ym.start());
             double val = Double.parseDouble(ym.group(1));
@@ -1423,10 +1428,11 @@ public class FtcFieldSimulatorApp extends Application {
                             double slowTurnDeg = Double.parseDouble(p[5].trim());
                             double sa = Double.parseDouble(p[6].trim());
 
+                            String xExpr = formatXForJava(px, allianceMultiplier);
                             String yExpr = formatYForJava(py, allianceMultiplier);
                             
-                            code.append(String.format(Locale.US, "    %s.add(new CurvePoint(%.2f, %s, %.2f, %.2f, %.2f, Math.toRadians(%.1f), %.2f));\n",
-                                    varName, px, yExpr, ms, ts, fd, slowTurnDeg, sa));
+                            code.append(String.format(Locale.US, "    %s.add(new CurvePoint(%s, %s, %.2f, %.2f, %.2f, Math.toRadians(%.1f), %.2f));\n",
+                                    varName, xExpr, yExpr, ms, ts, fd, slowTurnDeg, sa));
                         }
                         j++;
                     }
@@ -1459,12 +1465,14 @@ public class FtcFieldSimulatorApp extends Application {
                         }
                     }
                     
-                    // Special case for SetInitialPoseCommand: wrap the second and third arguments
+                    // Special case for SetInitialPoseCommand: wrap the X, Y, and H arguments
                     if ("SetInitialPoseCommand".equals(className)) {
                         String[] argParts = splitArgsIgnoreParens(args);
                         if (argParts.length >= 3) {
+                            double px = Double.parseDouble(argParts[0].trim());
                             double py = Double.parseDouble(argParts[1].trim());
                             double hField = Double.parseDouble(argParts[2].trim());
+                            argParts[0] = formatXForJava(px, allianceMultiplier);
                             argParts[1] = formatYForJava(py, allianceMultiplier);
                             argParts[2] = formatHForJava(hField, isRedAlliance);
                             args = String.join(", ", argParts);
@@ -1883,7 +1891,7 @@ public class FtcFieldSimulatorApp extends Application {
     private void showCodePopup(String code) {
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
         alert.setTitle("Exported Java Code");
-        alert.setHeaderText("Copy the code below. It uses y(), h() and fa() for alliance mirroring.");
+        alert.setHeaderText("Copy the code below. It uses x(), y(), h() and fa() for alliance mirroring.");
         alert.setResizable(true);
 
         TextArea textArea = new TextArea(code);
