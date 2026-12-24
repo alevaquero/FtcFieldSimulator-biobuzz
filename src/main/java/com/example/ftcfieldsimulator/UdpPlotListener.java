@@ -1,7 +1,6 @@
 // Create this file: UdpPlotListener.java
 package com.example.ftcfieldsimulator;
 
-import javafx.application.Platform;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -158,9 +157,8 @@ public class UdpPlotListener implements Runnable {
             }
 
             if (event != null) {
-                // Pass the created event to the consumer (PlotDisplay) on the JavaFX thread
-                final PlotDataEvent finalEvent = event;
-                Platform.runLater(() -> eventConsumer.accept(finalEvent));
+                // Pass the created event directly to the consumer (PlotDisplay adds data safely and schedules render)
+                eventConsumer.accept(event);
             } else {
                 System.err.println("Malformed plot message (incorrect arg count for " + type + "): " + message);
             }

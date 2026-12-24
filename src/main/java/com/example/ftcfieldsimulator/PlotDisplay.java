@@ -1,6 +1,6 @@
-// In PlotDisplay.java
 package com.example.ftcfieldsimulator;
 
+import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -73,8 +74,14 @@ public class PlotDisplay extends Pane {
 
     // --- Data Storage & State ---
     private final List<PlotDataEvent> plotEvents = new ArrayList<>();
+    private final AtomicLong totalEventsCounter = new AtomicLong(0);
     private static final int MAX_PLOT_EVENTS = 100000;
     private static final long MAX_TIME_GAP_MS = 15000;
+
+    // --- Render Timer & Redraw Flags ---
+    private AnimationTimer renderTimer;
+    private volatile boolean needsRedraw = false;
+    private volatile boolean needsFullRedraw = false;
 
     // --- Data Storage for Series Names ---
     private final Map<Integer, String> seriesNamesLine = new ConcurrentHashMap<>();
@@ -244,7 +251,31 @@ public class PlotDisplay extends Pane {
         mainGraphCanvas.setOnMouseClicked(this::handleCanvasClick);
 
         setupCursorAndLabels();
-        redrawFullPlot();
+
+        this.renderTimer = new AnimationTimer() {
+            @Override
+            public void handle(long now) {
+                if (needsFullRedraw) {
+                    needsFullRedraw = false;
+                    needsRedraw = false;
+                    updateCanvasWidthAndScrollbar();
+                    if (autoScrollEnabled.get()) {
+                        scrollToTimestamp(lastTimestamp);
+                    }
+                    redrawFullPlot();
+                } else if (needsRedraw) {
+                    needsRedraw = false;
+                    updateCanvasWidthAndScrollbar();
+                    if (autoScrollEnabled.get()) {
+                        scrollToTimestamp(lastTimestamp);
+                    }
+                    redrawMainGraph();
+                }
+            }
+        };
+        this.renderTimer.start();
+
+        requestFullRedraw();
     }
 
     // --- Method to handle clicks on the canvas ---
@@ -255,8 +286,7 @@ public class PlotDisplay extends Pane {
 
         if (clickY > legendTopY) {
             // The click is in the legend area. Now check against each legend item's bounds.
-            // Note: clickX is relative to the canvas, but legend item X is in the scrolled coordinate space.
-            double clickX = event.getX() + hScrollBar.getValue();
+            double clickX = event.getX();
 
             for (LegendItem item : legendItems) {
                 if (clickX >= item.x && clickX <= item.x + item.width &&
@@ -306,25 +336,32 @@ public class PlotDisplay extends Pane {
         if (enabled && lastTimestamp != -1) scrollToTimestamp(lastTimestamp);
     }
 
+    public void requestRedraw() {
+        needsRedraw = true;
+    }
+
+    public void requestFullRedraw() {
+        needsFullRedraw = true;
+    }
+
     private void handleMouseMovedOverPlot(MouseEvent event) {
         isMouseInPlotArea = true;
         mousePlotX = event.getX();
         mousePlotY = event.getY();
-        redrawMainGraph();
+        requestRedraw();
     }
 
     private void handleMouseExitedPlot(MouseEvent event) {
         isMouseInPlotArea = false;
-        redrawMainGraph();
+        requestRedraw();
     }
 
     public void addPlotEvent(PlotDataEvent event) {
         if (event == null) return;
         if (lastTimestamp != -1 && (event.getTimestamp() - lastTimestamp > MAX_TIME_GAP_MS)) {
-            Platform.runLater(() -> { clearPlot(); processNewEvent(event); });
-            return;
+            clearPlot();
         }
-        Platform.runLater(() -> processNewEvent(event));
+        processNewEvent(event);
     }
 
     private void processNewEvent(PlotDataEvent event) {
@@ -333,7 +370,6 @@ public class PlotDisplay extends Pane {
         if (lastTimestamp == -1 || event.getTimestamp() > lastTimestamp) lastTimestamp = event.getTimestamp();
 
         synchronized (plotEvents) {
-            // MODIFIED: Also add name events to the main list so they can be saved/loaded
             if (!(event instanceof PlotKeyValueEvent)) {
                 if (plotEvents.size() >= MAX_PLOT_EVENTS) plotEvents.remove(0);
                 plotEvents.add(event);
@@ -341,8 +377,10 @@ public class PlotDisplay extends Pane {
         }
 
         if (event instanceof PlotKeyValueEvent kv) {
-            keyValueStore.computeIfAbsent(kv.getKey(), k -> new ArrayList<>()).add(new TimestampedStringValue(kv.getTimestamp(), kv.getValue()));
-            keyValueStore.get(kv.getKey()).sort(null);
+            synchronized (keyValueStore) {
+                keyValueStore.computeIfAbsent(kv.getKey(), k -> new ArrayList<>()).add(new TimestampedStringValue(kv.getTimestamp(), kv.getValue()));
+                keyValueStore.get(kv.getKey()).sort(null);
+            }
         } else if (event instanceof PlotYLimitsEvent yle) setYLimits(yle.getMinY(), yle.getMaxY());
         else if (event instanceof PlotYUnitsEvent yue) { setYUnit(yue.getUnit()); return; }
         else if (event instanceof PlotYLimits2Event yle2) setYLimits2(yle2.getMinY(), yle2.getMaxY());
@@ -352,36 +390,42 @@ public class PlotDisplay extends Pane {
         else if (event instanceof PlotSeriesNameLineEvent snle) {
             seriesNamesLine.put(snle.getStyle(), snle.getSeriesName());
             seriesVisibility.putIfAbsent(snle.getStyle(), true); // Default to visible
-            redrawFullPlot();
+            requestFullRedraw();
             return;
         } else if (event instanceof PlotSeriesNamePointEvent snpe) {
             seriesNamesPoint.put(snpe.getStyle(), snpe.getSeriesName());
             seriesVisibility.putIfAbsent(snpe.getStyle(), true); // Default to visible
-            redrawFullPlot();
+            requestFullRedraw();
             return;
         } else if (event instanceof PlotSeriesNameLine2Event snle2) {
             seriesNamesLine2.put(snle2.getStyle(), snle2.getSeriesName());
             seriesVisibility.putIfAbsent(snle2.getStyle() + 1000, true); // Use offset for Y2 axis styles
-            redrawFullPlot();
+            requestFullRedraw();
             return;
         } else if (event instanceof PlotSeriesNamePoint2Event snpe2) {
             seriesNamesPoint2.put(snpe2.getStyle(), snpe2.getSeriesName());
             seriesVisibility.putIfAbsent(snpe2.getStyle() + 1000, true); // Use offset for Y2 axis styles
-            redrawFullPlot();
+            requestFullRedraw();
             return;
         }
 
-        updateCanvasWidthAndScrollbar();
-        if (autoScrollEnabled.get() && !(event instanceof PlotKeyValueEvent)) scrollToTimestamp(event.getTimestamp());
+//        long currentCount = totalEventsCounter.incrementAndGet();
+//        if (controlPanelProxy != null) {
+//            controlPanelProxy.updateEventCount(currentCount);
+//        }
 
         if (event instanceof PlotYLimitsEvent || event instanceof PlotYLimits2Event) {
-            redrawFullPlot();
+            requestFullRedraw();
         } else {
-            redrawMainGraph();
+            requestRedraw();
         }
     }
 
     public void clearPlot() {
+        totalEventsCounter.set(0);
+//        if (controlPanelProxy != null) {
+//            controlPanelProxy.updateEventCount(0);
+//        }
         synchronized (plotEvents) { plotEvents.clear(); }
         synchronized (keyValueStore) { keyValueStore.clear(); }
         seriesNamesLine.clear();
@@ -435,22 +479,14 @@ public class PlotDisplay extends Pane {
     private void redrawMainGraph() {
         mainGc.save();
         try {
-            mainGc.clearRect(0, 0, mainGraphCanvas.getWidth(), mainGraphCanvas.getHeight());
-
-            // *** SCROLLING FIX 2/2: Translate and then Clip the Graphics Context ***
-            mainGc.translate(-hScrollBar.getValue(), 0);
-            mainGc.beginPath(); // Start a new path for the clipping region
-            mainGc.rect(hScrollBar.getValue(), 0, visibleGraphWidth, mainGraphCanvas.getHeight());
-            mainGc.clip();
-
-            // --- All drawing from this point on is clipped and translated ---
+            mainGc.clearRect(0, 0, visibleGraphWidth, mainGraphCanvas.getHeight());
 
             // Draw horizontal grid lines
             mainGc.setStroke(Color.LIGHTGRAY);
             mainGc.setLineWidth(0.5);
             for (int i = 0; i <= 10; i++) {
                 double y = (visibleGraphHeight / 10) * i;
-                mainGc.strokeLine(hScrollBar.getValue(), y, hScrollBar.getValue() + visibleGraphWidth, y);
+                mainGc.strokeLine(0, y, visibleGraphWidth, y);
             }
 
             // Draw X-axis decorations (which includes vertical grid lines)
@@ -461,13 +497,13 @@ public class PlotDisplay extends Pane {
             // Draw the main X-axis line last so it's on top of grid lines
             mainGc.setStroke(Color.BLACK);
             mainGc.setLineWidth(1.0);
-            mainGc.strokeLine(0, visibleGraphHeight - 1, mainGraphCanvas.getWidth(), visibleGraphHeight - 1);
+            mainGc.strokeLine(0, visibleGraphHeight - 1, visibleGraphWidth, visibleGraphHeight - 1);
 
             drawData();
             drawCursor();
             drawLegend();
         } finally {
-            mainGc.restore(); // This undoes both the translation and the clip
+            mainGc.restore();
         }
     }
 
@@ -475,7 +511,7 @@ public class PlotDisplay extends Pane {
         // Clear the list of clickable legend items before redrawing
         legendItems.clear();
 
-        double currentX = hScrollBar.getValue() + 5;
+        double currentX = 5;
         double legendY = visibleGraphHeight + X_AXIS_LABEL_AREA_HEIGHT_ON_MAIN_CANVAS + 15;
         double sampleLength = 20;
         double padding = 5;
@@ -590,33 +626,84 @@ public class PlotDisplay extends Pane {
 
         mainGc.setFont(Font.font("Arial", FontWeight.NORMAL, 12));
         mainGc.setTextAlign(TextAlignment.CENTER);
-        mainGc.fillText("Seconds", hScrollBar.getValue() + visibleGraphWidth / 2.0, visibleGraphHeight + 18); // Adjusted Y position
+        mainGc.fillText("Seconds", visibleGraphWidth / 2.0, visibleGraphHeight + 18);
     }
 
 
-    private void drawData() {
-        if (firstTimestamp == -1) return;
-        long viewStartMs = firstTimestamp + (long)currentScrollOffsetMs;
+    private int findLowerBoundIndex(long targetTs) {
         synchronized (plotEvents) {
-            for(int i=0; i<LINE_STYLES.length; i++) { lastLinePointByStyle[i]=null; lastLinePointByStyle2[i]=null; }
-            for (PlotDataEvent e : plotEvents) {
-                if(e.getTimestamp() < viewStartMs){
-                    // This logic for pre-populating last point is correct
-                    if(e instanceof PlotLineEvent le) lastLinePointByStyle[le.getStyle()-1]=new PlotPoint(timeMsToScreenX(le.getTimestamp()),yValueToScreenY(le.getYValue()));
-                    else if(e instanceof PlotLine2Event le2) lastLinePointByStyle2[le2.getStyle()-1]=new PlotPoint(timeMsToScreenX(le2.getTimestamp()),yValueToScreenY2(le2.getYValue()));
+            int low = 0;
+            int high = plotEvents.size() - 1;
+            int result = plotEvents.size();
+            while (low <= high) {
+                int mid = (low + high) >>> 1;
+                if (plotEvents.get(mid).getTimestamp() >= targetTs) {
+                    result = mid;
+                    high = mid - 1;
                 } else {
-                    break;
+                    low = mid + 1;
+                }
+            }
+            return result;
+        }
+    }
+
+    private int findUpperBoundIndex(long targetTs) {
+        synchronized (plotEvents) {
+            int low = 0;
+            int high = plotEvents.size() - 1;
+            int result = -1;
+            while (low <= high) {
+                int mid = (low + high) >>> 1;
+                if (plotEvents.get(mid).getTimestamp() <= targetTs) {
+                    result = mid;
+                    low = mid + 1;
+                } else {
+                    high = mid - 1;
+                }
+            }
+            return result;
+        }
+    }
+
+    private void drawData() {
+        if (firstTimestamp == -1 || plotEvents.isEmpty()) return;
+        long viewStartMs = firstTimestamp + (long) currentScrollOffsetMs;
+        long viewEndMs = viewStartMs + (long) (visibleGraphWidth / (pixelsPerMillisecond > 0 ? pixelsPerMillisecond : 0.02));
+
+        synchronized (plotEvents) {
+            if (plotEvents.isEmpty()) return;
+
+            for (int i = 0; i < LINE_STYLES.length; i++) {
+                lastLinePointByStyle[i] = null;
+                lastLinePointByStyle2[i] = null;
+            }
+
+            int startIndex = Math.max(0, findLowerBoundIndex(viewStartMs) - 1);
+            int endIndex = Math.min(plotEvents.size() - 1, findUpperBoundIndex(viewEndMs) + 1);
+
+            if (startIndex > endIndex) return;
+
+            // --- Check visibility before drawing ---
+            for (int i = startIndex; i <= endIndex; i++) {
+                PlotDataEvent e = plotEvents.get(i);
+                if (e instanceof PlotPointEvent p && seriesVisibility.getOrDefault(p.getStyle(), true)) {
+                    drawPlotPoint(p);
+                } else if (e instanceof PlotLineEvent p && seriesVisibility.getOrDefault(p.getStyle(), true)) {
+                    drawPlotLine(p);
+                } else if (e instanceof PlotPoint2Event p && seriesVisibility.getOrDefault(p.getStyle() + 1000, true)) {
+                    drawPlotPoint2(p);
+                } else if (e instanceof PlotLine2Event p && seriesVisibility.getOrDefault(p.getStyle() + 1000, true)) {
+                    drawPlotLine2(p);
                 }
             }
 
-            // --- Check visibility before drawing ---
-            for(PlotDataEvent e : plotEvents) {
-                if(e instanceof PlotPointEvent p && seriesVisibility.getOrDefault(p.getStyle(), true)) drawPlotPoint(p);
-                else if(e instanceof PlotLineEvent p && seriesVisibility.getOrDefault(p.getStyle(), true)) drawPlotLine(p);
-                else if(e instanceof PlotPoint2Event p && seriesVisibility.getOrDefault(p.getStyle() + 1000, true)) drawPlotPoint2(p);
-                else if(e instanceof PlotLine2Event p && seriesVisibility.getOrDefault(p.getStyle() + 1000, true)) drawPlotLine2(p);
+            for (int i = startIndex; i <= endIndex; i++) {
+                PlotDataEvent e = plotEvents.get(i);
+                if (e instanceof PlotTextAnnotationEvent p) {
+                    drawMarkerTextAnnotation(p);
+                }
             }
-            for (PlotDataEvent e : plotEvents) { if (e instanceof PlotTextAnnotationEvent p) drawMarkerTextAnnotation(p); }
         }
     }
 
@@ -637,7 +724,7 @@ public class PlotDisplay extends Pane {
             return;
         }
 
-        double cursorDrawX = mousePlotX + hScrollBar.getValue();
+        double cursorDrawX = mousePlotX;
 
         mainGc.save();
         mainGc.setStroke(CURSOR_LINE_COLOR);
@@ -646,7 +733,7 @@ public class PlotDisplay extends Pane {
         mainGc.setLineCap(StrokeLineCap.BUTT);
         mainGc.strokeLine(cursorDrawX, 0, cursorDrawX, visibleGraphHeight - 1);
         if (mousePlotY >= 0 && mousePlotY < visibleGraphHeight) {
-            mainGc.strokeLine(hScrollBar.getValue(), mousePlotY, hScrollBar.getValue() + visibleGraphWidth, mousePlotY);
+            mainGc.strokeLine(0, mousePlotY, visibleGraphWidth, mousePlotY);
         }
         mainGc.restore();
 
@@ -712,7 +799,9 @@ public class PlotDisplay extends Pane {
     }
 
 
-    private double timeMsToScreenX(long t){return(t-firstTimestamp)*pixelsPerMillisecond;}
+    private double timeMsToScreenX(long t) {
+        return (t - (firstTimestamp + (long) currentScrollOffsetMs)) * pixelsPerMillisecond;
+    }
     private double yValueToScreenY(double y){return visibleGraphHeight-(((y-currentMinY)/(currentMaxY-currentMinY))*visibleGraphHeight);}
     private double yValueToScreenY2(double y){return visibleGraphHeight-(((y-currentMinY2)/(currentMaxY2-currentMinY2))*visibleGraphHeight);}
     private double screenYToYValue(double y){return currentMinY+((visibleGraphHeight-y)/visibleGraphHeight)*(currentMaxY-currentMinY);}
@@ -921,7 +1010,40 @@ public class PlotDisplay extends Pane {
 
     private record PlotPoint(double x, double y) {}
     private String formatNiceNumber(double v, double r) {if(r>=200||Math.abs(v)>=100)return String.format(Locale.US,"%.0f",v); if(r>=20||Math.abs(v)>=10)return String.format(Locale.US,"%.1f",v); if(r>=1||Math.abs(v)>=1)return String.format(Locale.US,"%.2f",v); return String.format(Locale.US,"%.3f",v); }
-    private void updateCanvasWidthAndScrollbar(){if(firstTimestamp==-1||lastTimestamp==-1||firstTimestamp>lastTimestamp){mainGraphCanvas.setWidth(visibleGraphWidth);hScrollBar.setMin(0);hScrollBar.setMax(0);hScrollBar.setValue(0);hScrollBar.setVisibleAmount(visibleGraphWidth);hScrollBar.setDisable(true);currentScrollOffsetMs=0;return;}long d=lastTimestamp-firstTimestamp;double tS=d*pixelsPerMillisecond,cW=tS+PADDING_RIGHT_GRAPH,rW=Math.max(cW,visibleGraphWidth);mainGraphCanvas.setWidth(rW);hScrollBar.setMin(0);hScrollBar.setMax(cW);hScrollBar.setVisibleAmount(visibleGraphWidth);boolean dis=cW<=visibleGraphWidth;hScrollBar.setDisable(dis);if(dis){hScrollBar.setValue(0);currentScrollOffsetMs=0;}else{double mSV=hScrollBar.getMax()-hScrollBar.getVisibleAmount();if(mSV<0)mSV=0;if(hScrollBar.getValue()>mSV)hScrollBar.setValue(mSV);currentScrollOffsetMs=pixelsPerMillisecond>0?hScrollBar.getValue()/pixelsPerMillisecond:0;}}
+    private void updateCanvasWidthAndScrollbar() {
+        mainGraphCanvas.setWidth(visibleGraphWidth);
+
+        if (firstTimestamp == -1 || lastTimestamp == -1 || firstTimestamp > lastTimestamp) {
+            hScrollBar.setMin(0);
+            hScrollBar.setMax(0);
+            hScrollBar.setValue(0);
+            hScrollBar.setVisibleAmount(visibleGraphWidth);
+            hScrollBar.setDisable(true);
+            currentScrollOffsetMs = 0;
+            return;
+        }
+
+        long d = lastTimestamp - firstTimestamp;
+        double tS = d * pixelsPerMillisecond;
+        double cW = tS + PADDING_RIGHT_GRAPH;
+
+        hScrollBar.setMin(0);
+        hScrollBar.setMax(cW);
+        hScrollBar.setVisibleAmount(visibleGraphWidth);
+
+        boolean dis = cW <= visibleGraphWidth;
+        hScrollBar.setDisable(dis);
+
+        if (dis) {
+            hScrollBar.setValue(0);
+            currentScrollOffsetMs = 0;
+        } else {
+            double mSV = hScrollBar.getMax() - hScrollBar.getVisibleAmount();
+            if (mSV < 0) mSV = 0;
+            if (hScrollBar.getValue() > mSV) hScrollBar.setValue(mSV);
+            currentScrollOffsetMs = pixelsPerMillisecond > 0 ? hScrollBar.getValue() / pixelsPerMillisecond : 0;
+        }
+    }
     private void scrollToTimestamp(long ts){if(firstTimestamp==-1||pixelsPerMillisecond<=0||hScrollBar.isDisabled())return;double tSOV=visibleGraphWidth/pixelsPerMillisecond,dTALE=(ts-firstTimestamp)-(tSOV*0.95);if(dTALE<0)dTALE=0;double nSPV=dTALE*pixelsPerMillisecond,mPSV=hScrollBar.getMax()-hScrollBar.getVisibleAmount();if(mPSV<0)mPSV=0;nSPV=MathUtil.clip(nSPV,0,mPSV);if(Math.abs(hScrollBar.getValue()-nSPV)>0.5)hScrollBar.setValue(nSPV);}
     private void refreshKeyValueTable(){if(controlPanelProxy==null)return;List<PlotDisplayControlPanel.KeyTableEntry>entries=new ArrayList<>();if(currentCursorTimeMs!=-1){synchronized(keyValueStore){for(Map.Entry<String,List<TimestampedStringValue>>e:keyValueStore.entrySet()){List<TimestampedStringValue>vs=e.getValue();TimestampedStringValue rV=null;for(int i=vs.size()-1;i>=0;i--){if(vs.get(i).ts()<=currentCursorTimeMs){rV=vs.get(i);break;}}if(rV!=null)entries.add(new PlotDisplayControlPanel.KeyTableEntry(fT(rV.ts()),e.getKey(),rV.v()));}}}else{synchronized(keyValueStore){for(Map.Entry<String,List<TimestampedStringValue>>e:keyValueStore.entrySet()){List<TimestampedStringValue>vs=e.getValue();if(!vs.isEmpty()){TimestampedStringValue lV=vs.get(vs.size()-1);entries.add(new PlotDisplayControlPanel.KeyTableEntry(fT(lV.ts()),e.getKey(),lV.v()));}}}}entries.sort(Comparator.comparing(PlotDisplayControlPanel.KeyTableEntry::getKey));Platform.runLater(()->controlPanelProxy.updateKeyValueTable(entries));}
     private String fT(long t){if(firstTimestamp==-1)return"N/A";return String.format(Locale.US,"%.2f",(t-firstTimestamp)/1000.0);}

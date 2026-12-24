@@ -2,7 +2,9 @@
 package com.example.ftcfieldsimulator;
 
 import java.util.List;
+import java.util.Locale;
 
+import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
@@ -32,6 +34,7 @@ public class PlotDisplayControlPanel extends VBox {
     private Button btnLoad;        // Load Button
     private CheckBox chkFollowRealTime;
     private Label lblKeyValueTitle;
+//    private Label lblEventCounter;
     private TableView<KeyTableEntry> keyValueTable;
     private ObservableList<KeyTableEntry> keyValueTableData = FXCollections.observableArrayList();
 
@@ -71,7 +74,13 @@ public class PlotDisplayControlPanel extends VBox {
 
         Label title = new Label("Plot Controls");
         title.setFont(Font.font("Arial", FontWeight.BOLD, 14));
-        title.setPadding(new Insets(0,0,10,0));
+        title.setPadding(new Insets(0,0,5,0));
+
+//        lblEventCounter = new Label("Events Received: 0");
+//        lblEventCounter.setFont(Font.font("Arial", FontWeight.BOLD, 12));
+//        lblEventCounter.setStyle("-fx-background-color: #CFD8DC; -fx-padding: 5px; -fx-border-radius: 3px; -fx-background-radius: 3px;");
+//        lblEventCounter.setMaxWidth(Double.MAX_VALUE);
+//        lblEventCounter.setAlignment(Pos.CENTER);
 
         btnClearPlot = new Button("Clear Plot");
         btnClearPlot.setMaxWidth(Double.MAX_VALUE);
@@ -133,8 +142,17 @@ public class PlotDisplayControlPanel extends VBox {
         keyValueTable.setPrefHeight(200);
 
         // --- Correctly add all initialized components ---
+//        getChildren().addAll(title, lblEventCounter, btnClearPlot, fileButtonsBox, timeButtonsBox, chkFollowRealTime, lblKeyValueTitle, keyValueTable);
         getChildren().addAll(title, btnClearPlot, fileButtonsBox, timeButtonsBox, chkFollowRealTime, lblKeyValueTitle, keyValueTable);
     }
+
+//    public void updateEventCount(long count) {
+//        Platform.runLater(() -> {
+//            if (lblEventCounter != null) {
+//                lblEventCounter.setText(String.format(Locale.US, "Events Received: %,d", count));
+//            }
+//        });
+//    }
 
 // --- You will also need these methods for the wiring to work ---
 
